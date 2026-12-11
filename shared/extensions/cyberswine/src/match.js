@@ -87,6 +87,10 @@ globalThis.FKOF = globalThis.FKOF || {};
       for (const domain of outlet.domains) {
         index.set(normalizeHost(domain), outlet);
       }
+      // Their App Store apps (src/apps.js), under keys no hostname can take.
+      for (const id of (FKOF.apps && FKOF.apps[outlet.key]) || []) {
+        index.set(`apple:${id}`, outlet);
+      }
     }
 
     for (const entry of config.custom || []) {
@@ -126,6 +130,45 @@ globalThis.FKOF = globalThis.FKOF || {};
     }
   }
 
+  /**
+   * An app-store listing a link points at: "play:<package>" for Google Play,
+   * "apple:<id>" for the App Store, or "". Both stores keep the app in the
+   * address, never the publisher's domain, so a host lookup cannot see them.
+   */
+  function appKey(href, base) {
+    let url;
+    try {
+      url = new URL(unwrap(String(href ?? ""), base), base || "https://x.invalid/");
+    } catch {
+      return "";
+    }
+    const host = normalizeHost(url.hostname);
+    if (host === "play.google.com" && url.pathname.startsWith("/store/apps/details")) {
+      const id = url.searchParams.get("id") || "";
+      if (/^[a-z0-9_]+(\.[a-z0-9_]+)+$/i.test(id)) return `play:${id.toLowerCase()}`;
+    }
+    if (host === "apps.apple.com" || host === "itunes.apple.com") {
+      const m = /\/id(\d{5,})(?:[/?#]|$)/.exec(url.pathname);
+      if (m) return `apple:${m[1]}`;
+    }
+    return "";
+  }
+
+  /**
+   * Entry for an app-store link, or null.
+   *
+   * A Play package is its maker's domain written backwards
+   * (com.foxnews.android is foxnews.com's), so it goes through the ordinary
+   * domain walk and needs no list. App Store links carry only a number, so
+   * those come from the per-outlet list in src/apps.js.
+   */
+  function lookupApp(href, base, index) {
+    const key = appKey(href, base);
+    if (!key || !index) return null;
+    if (key.startsWith("apple:")) return index.get(key) || null;
+    return lookup(key.slice(5).split(".").reverse().join("."), index);
+  }
+
   /** Entry for a link's href, or null. */
   function lookupHref(href, base, index) {
     return lookup(hostOf(href, base), index);
@@ -158,5 +201,6 @@ globalThis.FKOF = globalThis.FKOF || {};
 
   FKOF.match = {
     normalizeHost, unwrap, hostOf, buildIndex, lookup, lookupHref, isShortener, hostFromText,
+    appKey, lookupApp,
   };
 })(globalThis.FKOF);

@@ -71,8 +71,9 @@
    * X, which needs two things of its own (both measured 2026-12-11, after X
    * rebuilt its pages and dropped every data-testid this used to know):
    *
-   *   - its links all go through t.co, so the site is read from the text the
-   *     link prints (match.hostFromText);
+   *   - its links all go through t.co. The real address comes from X's own
+   *     post data (background.js reads it as it loads, see "X's links"), and
+   *     failing that from the address the link prints (match.hostFromText);
    *   - a post is a div[role=article] full of smaller <article> blocks (the
    *     preview card, the quoted post), and the generic "article" rule
    *     stopped at those, hiding a card and leaving the post around it.
@@ -95,13 +96,66 @@
     return (onX && xPost(link)) || link.closest(CARD_QUERY);
   }
 
-  /** The site a link goes to: its href, or, for a shortener, its text. */
-  function linkHost(link) {
-    const host = match.hostOf(link.getAttribute("href"), location.href);
-    if (!host || !match.isShortener(host)) return host;
-    return match.hostFromText(link.textContent) ||
-      match.hostFromText(link.getAttribute("aria-label")) ||
-      host;
+  /** t.co address -> the real one, from X's post data (background.js). */
+  const xLinks = new Map();
+
+  function shortKey(href) {
+    try {
+      const url = new URL(href, location.href);
+      return `https://t.co${url.pathname}`;
+    } catch {
+      return "";
+    }
+  }
+
+  function addXLinks(pairs) {
+    if (!Array.isArray(pairs) || !pairs.length) return;
+    for (const [key, full] of pairs) xLinks.set(key, full);
+    queueScan();
+  }
+
+  /**
+   * Ask background.js about short links this page has not been told about:
+   * posts X shows from its own storage were explained when they first
+   * loaded, maybe days ago. Batched, and each link asked about once.
+   */
+  const xAsked = new Set();
+  let xQueue = [];
+  let xTimer = 0;
+
+  function askXLink(key) {
+    if (!key || xAsked.has(key)) return;
+    xAsked.add(key);
+    xQueue.push(key);
+    if (xTimer) return;
+    xTimer = setTimeout(() => {
+      xTimer = 0;
+      const keys = xQueue;
+      xQueue = [];
+      api.runtime.sendMessage({ type: "fkof-xlinks-lookup", keys }).then(
+        (reply) => addXLinks(reply && reply.pairs),
+        () => {},
+      );
+    }, 50);
+  }
+
+  /**
+   * Where a link goes: { url, host }. For a shortener, the real address from
+   * X's data; failing that, the host the link's text prints (url null, so no
+   * app-store check). host stays the shortener's when neither knows, which
+   * handleLink treats as "ask again later".
+   */
+  function linkTarget(link) {
+    const href = link.getAttribute("href");
+    const host = match.hostOf(href, location.href);
+    if (!host || !match.isShortener(host)) return { url: href, host };
+    const key = shortKey(href);
+    const full = xLinks.get(key);
+    if (full) return { url: full, host: match.hostOf(full) || host };
+    if (onX) askXLink(key);
+    const shown = match.hostFromText(link.textContent) ||
+      match.hostFromText(link.getAttribute("aria-label"));
+    return { url: null, host: shown || host };
   }
 
   /** Printed publisher name -> outlet. Only built where it is needed. */
@@ -164,7 +218,7 @@
 
   function holdsOtherLinks(node, host) {
     for (const other of node.querySelectorAll("a[href]")) {
-      const otherHost = linkHost(other);
+      const otherHost = linkTarget(other).host;
       if (!otherHost || otherHost === host) continue;
       if (otherHost === match.normalizeHost(location.hostname)) continue;
       return true;
@@ -178,10 +232,15 @@
     if (link.dataset.fkofGen === String(generation)) return;
     link.dataset.fkofGen = String(generation);
 
-    const host = linkHost(link);
+    const { url, host } = linkTarget(link);
     if (!host) return;
+    // A short link nobody can resolve yet: look at it again on the next scan,
+    // by when X's data for it has usually arrived.
+    if (match.isShortener(host)) delete link.dataset.fkofGen;
 
-    const outlet = config.enabled !== false ? match.lookup(host, index) : null;
+    const outlet = config.enabled === false
+      ? null
+      : match.lookup(host, index) || (url ? match.lookupApp(url, location.href, index) : null);
 
     if (outlet) {
       link.classList.add("fkof-link");
@@ -276,6 +335,7 @@
     if (message && message.type === "fkof-blocked") {
       toast(`Blocked ${message.host}`, () => unblock(message.host));
     }
+    if (onX && message && message.type === "fkof-xlinks") addXLinks(message.pairs);
   });
 
   /* ------------------------------------------------------------------- scan */

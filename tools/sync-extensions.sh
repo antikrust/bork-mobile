@@ -78,7 +78,7 @@ cs=$out/cyberswine
 mkdir -p "$cs"
 # Everything but the manifest, which mobile keeps its own copy of.
 # Tests stay on the desktop side; the app ships only what runs.
-(cd "$src/cyberswine" && find . -type f ! -name manifest.json ! -name .DS_Store ! -path "./test/*") |
+(cd "$src/cyberswine" && find . -type f ! -name manifest.json ! -name .DS_Store ! -path "./test/*" ! -path "./tools/*") |
 while read -r f; do
   mkdir -p "$cs/$(dirname "$f")"
   cp "$src/cyberswine/$f" "$cs/$f"
