@@ -8,6 +8,21 @@
   display: none !important;
 }
 
+/* X's timeline places every post at an offset it measured itself, and it
+   ignores a post that measures zero: display:none left the post's old height
+   standing as an empty grey slot, and scrolling past a hidden post looked
+   broken. Squashed to 1px instead, X measures again and closes the gap. */
+html.fkof-x .fkof-hidden {
+  display: block !important;
+  height: 1px !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  overflow: hidden !important;
+  visibility: hidden !important;
+}
+
 /* A blocked link that was not inside any card — struck through and dimmed
    rather than hidden, because removing a word mid-sentence reads as a bug. */
 .fkof-link {

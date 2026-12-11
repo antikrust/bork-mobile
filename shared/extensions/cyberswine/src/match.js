@@ -131,5 +131,32 @@ globalThis.FKOF = globalThis.FKOF || {};
     return lookup(hostOf(href, base), index);
   }
 
-  FKOF.match = { normalizeHost, unwrap, hostOf, buildIndex, lookup, lookupHref };
+  /**
+   * Shorteners that say nothing about where they go. X sends every outside
+   * link through t.co, so the href is X's own and only the text it prints
+   * ("apnews.com/article/…" in a post, "From apnews.com" under a preview
+   * card) names the site. Measured on x.com, 2026-12-11.
+   */
+  const SHORTENERS = new Set(["t.co"]);
+
+  function isShortener(host) {
+    return SHORTENERS.has(normalizeHost(host));
+  }
+
+  /**
+   * The host a link's printed text names, or "". Only text that IS an
+   * address counts — "apnews.com/article/x…", "https://www.bbc.co.uk",
+   * "From washingtonpost.com" — never a headline that merely mentions one.
+   */
+  function hostFromText(text) {
+    let t = String(text ?? "").replace(/\s+/g, " ").trim();
+    t = t.replace(/^from /i, "").replace(/^https?:\/\//i, "").replace(/[…]+$/, "");
+    const m = /^([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/?#:]\S*)?$/i.exec(t);
+    if (!m || !/\.[a-z]{2,}$/i.test(m[1])) return "";
+    return normalizeHost(m[1]);
+  }
+
+  FKOF.match = {
+    normalizeHost, unwrap, hostOf, buildIndex, lookup, lookupHref, isShortener, hostFromText,
+  };
 })(globalThis.FKOF);

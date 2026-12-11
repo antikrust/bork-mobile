@@ -32,8 +32,8 @@
     // Social
     "shreddit-post", // Reddit
     "div.thing", // old.reddit
-    "article[data-testid='tweet']", // X
-    "div[data-testid='cellInnerDiv']", // X timeline cell
+    "article[data-testid='tweet']", // X, before its 2026 redesign
+    "div[data-testid='cellInnerDiv']", // X timeline cell, likewise
     "div[role='article']", // Facebook, Mastodon, Bluesky
     "li.athing", // Hacker News
     // Entity panels: the box a search engine shows ABOUT an outlet — logo,
@@ -67,6 +67,43 @@
     match.normalizeHost(location.hostname),
   );
 
+  /**
+   * X, which needs two things of its own (both measured 2026-12-11, after X
+   * rebuilt its pages and dropped every data-testid this used to know):
+   *
+   *   - its links all go through t.co, so the site is read from the text the
+   *     link prints (match.hostFromText);
+   *   - a post is a div[role=article] full of smaller <article> blocks (the
+   *     preview card, the quoted post), and the generic "article" rule
+   *     stopped at those, hiding a card and leaving the post around it.
+   */
+  const onX = /(^|\.)(x|twitter)\.com$/.test(match.normalizeHost(location.hostname));
+
+  /** On X: the outermost post holding this link (a quote sits inside one). */
+  function xPost(link) {
+    let post = link.closest("div[role='article']");
+    while (post && post.parentElement) {
+      const outer = post.parentElement.closest("div[role='article']");
+      if (!outer) break;
+      post = outer;
+    }
+    return post;
+  }
+
+  /** A known one-item container around this link, or null. */
+  function knownCard(link) {
+    return (onX && xPost(link)) || link.closest(CARD_QUERY);
+  }
+
+  /** The site a link goes to: its href, or, for a shortener, its text. */
+  function linkHost(link) {
+    const host = match.hostOf(link.getAttribute("href"), location.href);
+    if (!host || !match.isShortener(host)) return host;
+    return match.hostFromText(link.textContent) ||
+      match.hostFromText(link.getAttribute("aria-label")) ||
+      host;
+  }
+
   /** Printed publisher name -> outlet. Only built where it is needed. */
   let labelIndex = new Map();
 
@@ -83,6 +120,8 @@
     }
     return map;
   }
+
+  if (onX) document.documentElement.classList.add("fkof-x"); // see content.css
 
   function rebuild() {
     index = match.buildIndex(config, outlets);
@@ -107,7 +146,7 @@
    * failure.
    */
   function cardFor(link, host) {
-    const known = link.closest(CARD_QUERY);
+    const known = knownCard(link);
     if (known) return known;
 
     let best = link;
@@ -125,7 +164,7 @@
 
   function holdsOtherLinks(node, host) {
     for (const other of node.querySelectorAll("a[href]")) {
-      const otherHost = match.hostOf(other.getAttribute("href"), location.href);
+      const otherHost = linkHost(other);
       if (!otherHost || otherHost === host) continue;
       if (otherHost === match.normalizeHost(location.hostname)) continue;
       return true;
@@ -139,8 +178,7 @@
     if (link.dataset.fkofGen === String(generation)) return;
     link.dataset.fkofGen = String(generation);
 
-    const href = link.getAttribute("href");
-    const host = match.hostOf(href, location.href);
+    const host = linkHost(link);
     if (!host) return;
 
     const outlet = config.enabled !== false ? match.lookup(host, index) : null;
@@ -165,7 +203,8 @@
     // menu already covers everything else.
     if (config.showButton === false || config.enabled === false) return;
     if (host === match.normalizeHost(location.hostname)) return;
-    const card = link.closest(CARD_QUERY);
+    if (match.isShortener(host)) return; // could not tell where it goes
+    const card = knownCard(link);
     if (card) ensureButton(card, host);
   }
 
